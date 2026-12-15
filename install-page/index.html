@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en" data-site="">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; object-src 'none'; form-action 'none'" />
+    <title>Get the CoreSwaps Browser Extension | CoreSwaps</title>
+    <meta name="description" content="The CoreSwaps extension keeps your swap keys out of the web page and asks you before anything is sent. It works in Chrome, Brave, Edge and Firefox on desktop." />
+    <link rel="icon" href="logo.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <script src="theme.js"></script>
+  </head>
+  <body>
+    <!-- The same header as coreswaps.com. Links are relative like the site's; because this page
+         is served from its own host, scripts/install-page.mjs prefixes them with the --site origin. -->
+    <header class="site">
+      <div class="bar">
+        <a href="/" class="brand">
+          <img class="on-dark" src="wordmark.svg" width="169" height="20" alt="CoreSwaps" />
+          <img class="on-light" src="wordmark-ink.svg" width="169" height="20" alt="CoreSwaps" />
+        </a>
+        <nav aria-label="CoreSwaps">
+          <a href="/">Swap</a>
+          <a href="/swaps">Your swaps</a>
+          <a href="/how-it-works">How it works</a>
+          <a href="/faq">FAQ</a>
+          <a href="/settings">Settings</a>
+          <a href="./" class="on" aria-current="page">Extension</a>
+        </nav>
+        <button type="button" class="theme-toggle" id="theme-toggle" hidden>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <g class="sun"><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" /></g>
+            <path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a7 7 0 1 0 10.5 10.5z" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main>
+      <div class="intro">
+        <img src="logo.svg" alt="" width="56" height="56" />
+        <div>
+          <h1>The CoreSwaps extension</h1>
+          <p class="muted">It keeps your swap keys out of the web page, asks you before anything is sent, and lets a swap finish after you close the tab.</p>
+        </div>
+      </div>
+
+      <section class="card">
+        <h2>Why use it</h2>
+        <ul class="why">
+          <li><b>Your keys stay out of the web page.</b> Without the extension, your swap keys sit in the website's storage, where any script running on the page could read them and where clearing your browser data deletes them. With it, they stay in the extension's own storage, which no website can reach.</li>
+          <li><b>You approve every step.</b> Before anything is sent, the extension asks you in its own window, which the website can't draw on or change.</li>
+          <li><b>Swaps keep running in the background.</b> You can close the coreswaps.com tab, and only your browser has to stay open until the swap finishes.</li>
+        </ul>
+        <p class="muted small">
+          The extension only works with the official CoreSwaps site. Before it connects, it checks the page against a
+          release signed by CoreSwaps and refuses any page that has been changed.
+        </p>
+      </section>
+
+      <section class="card" id="get">
+        <div id="firefox" hidden>
+          <h2>Firefox</h2>
+          <p>
+            <a class="button" id="firefox-store" href="https://addons.mozilla.org/en-US/firefox/addon/coreswaps-extension/" target="_blank" rel="noopener">Add to Firefox</a>
+          </p>
+          <p>Firefox installs this from Firefox Add-ons. The browser updates it after each review. This is the wallet to use. The file below is the same wallet, but Firefox has not signed it, so that copy does not start the engine.</p>
+          <details class="inner">
+            <summary>Install from a file instead</summary>
+            <p>The file is the same wallet as the Firefox Add-ons listing. Firefox has not signed it, so the engine does not start. Use <b>Add to Firefox</b>.</p>
+            <p>
+              <a class="button" id="firefox-file" href="coreswaps-extension-firefox.xpi" download>Download for Firefox</a>
+              <span class="muted small" id="firefox-size"></span>
+            </p>
+            <p class="muted small">The download is there so you can check the file. Loading it in Firefox does not run the swap engine.</p>
+          </details>
+          <p class="muted small">Already have the extension? Read <a href="#update">Updating</a> before you load a new version.</p>
+        </div>
+
+        <div id="chromium" hidden>
+          <h2 id="chromium-title">Chrome and Edge</h2>
+          <p>
+            <a class="button" id="store-link" href="https://chromewebstore.google.com/detail/coreswaps-extension/lefnkaljclokfbddhdbfogkddmiopldh" target="_blank" rel="noopener">Add to Chrome</a>
+          </p>
+          <p>Chrome, Brave and Edge install this from the Chrome Web Store. The browser updates it after each review. This install is one wallet. The file below is a second wallet. Installing both keeps them separate. Keys move from one to the other only if you restore a backup.</p>
+          <details class="inner">
+            <summary>Install from a file instead</summary>
+            <p>The file is a second official copy. It keeps a different wallet from the store extension. Use it if you already installed CoreSwaps this way, or if you want to load the extension yourself.</p>
+            <p>
+              <a class="button" id="chromium-file" href="coreswaps-extension-chrome.zip" download>Download for Chrome</a>
+              <span class="muted small" id="chromium-size"></span>
+            </p>
+            <ol>
+              <li>Unzip the download. It creates a folder called <b>coreswaps</b>.</li>
+              <li>Open <code class="ext-page">chrome://extensions</code><span class="ext-also" hidden>, or <code>brave://extensions</code> in Brave</span>.</li>
+              <li>Turn on <b>Developer mode</b> in the top right, choose <b>Load unpacked</b>, and pick the <b>coreswaps</b> folder.</li>
+            </ol>
+          </details>
+          <p class="muted small">Already have the extension? Read <a href="#update">Updating</a> before you load a new version.</p>
+        </div>
+
+        <noscript>
+          <p>
+            <a class="button" href="https://addons.mozilla.org/en-US/firefox/addon/coreswaps-extension/" target="_blank" rel="noopener">Add to Firefox</a>
+            <a class="button" href="https://chromewebstore.google.com/detail/coreswaps-extension/lefnkaljclokfbddhdbfogkddmiopldh" target="_blank" rel="noopener">Add to Chrome</a>
+          </p>
+        </noscript>
+      </section>
+
+      <details class="card" id="update">
+        <summary>Updating</summary>
+        <p>
+          coreswaps.com tells you when a newer version is out, and the extension's engine tab shows the version you
+          have in its <b>Version</b> row. Wait until no swap is running, because updating in the middle of a swap can
+          interrupt it. On the engine tab, under <b>Backup</b>, choose a passphrase and download a backup. Keep both
+          the file and the passphrase.
+        </p>
+
+        <div id="update-firefox" hidden>
+          <h3>Firefox</h3>
+          <p>
+            If you added CoreSwaps from Firefox Add-ons, Firefox installs the approved update. Check the
+            <b>Version</b> row on the engine tab, then reload coreswaps.com.
+          </p>
+          <p>If you loaded the file instead, add the extension from Firefox Add-ons. It is the same wallet, so your swaps stay. The file does not start the engine.</p>
+          <p class="warn small">
+            Don't press <b>Remove</b> on the Add-ons copy. Firefox deletes the swaps of an add-on you remove.
+          </p>
+        </div>
+
+        <div id="update-chromium" hidden>
+          <h3 id="update-chromium-title">Chrome and Edge</h3>
+          <p>
+            If you added CoreSwaps from the Chrome Web Store, the browser installs the approved update. Check the
+            <b>Version</b> row on the engine tab, then reload coreswaps.com. Do not also load the zip. That is a second
+            wallet.
+          </p>
+          <p>If you installed from the file:</p>
+          <ol>
+            <li>Download the new file above and unzip it into a new place. It creates a folder called <b>coreswaps</b>.</li>
+            <li>On <code class="ext-page">chrome://extensions</code><span class="ext-also" hidden>, or <code>brave://extensions</code> in Brave</span>, choose <b>Load unpacked</b> and pick the new folder. It
+              replaces the version you had and keeps your swaps.</li>
+            <li>Open the engine tab and check that the <b>Version</b> row shows the new version and your swaps are
+              listed. Then reload coreswaps.com. You can delete the old folder afterwards.</li>
+          </ol>
+          <p class="warn small">
+            Don't press <b>Remove</b> on the extension before you update, because removing it deletes your swaps.
+          </p>
+
+          <details class="inner">
+            <summary>If the new version starts empty</summary>
+            <p>
+              The browser stores an extension's swaps under its ID. The Chrome Web Store copy is
+              <code>lefnkaljclokfbddhdbfogkddmiopldh</code>. The file copy is <code class="chrome-id"></code> on
+              <code class="ext-page">chrome://extensions</code><span class="ext-also" hidden> (Brave: <code>brave://extensions</code>)</span>.
+              Installing one next to the other starts an empty wallet. Your swaps stay in the copy you already had,
+              and you can move them over with a backup:
+            </p>
+            <ol>
+              <li>Download a backup from the engine tab of the old copy, the one that has your swaps.</li>
+              <li>On <code class="ext-page">chrome://extensions</code><span class="ext-also" hidden>, or <code>brave://extensions</code> in Brave</span>, turn the old copy off with its toggle, but don't remove
+                it yet.</li>
+              <li>On the new copy's engine tab, under <b>Restore</b>, pick the backup file and enter its passphrase.</li>
+              <li>Check that your swaps are listed on the new engine tab and on coreswaps.com, and only then remove the
+                old copy.</li>
+            </ol>
+          </details>
+        </div>
+      </details>
+
+      <section class="card" id="other" hidden>
+        <h2>Other browsers</h2>
+        <p>The extension doesn't work in Safari or on phones yet. Use Chrome, Brave, Edge or Firefox on a computer, or swap on coreswaps.com without the extension.</p>
+      </section>
+
+      <details class="card" id="verify">
+        <summary>Check your download</summary>
+        <p class="muted small">To make sure your download wasn't changed on the way, compare its SHA-256 checksum with the one listed here:</p>
+        <dl class="sums" id="sums"></dl>
+      </details>
+
+      <footer class="muted small">
+        <p>After installing, reload coreswaps.com. The site uses the extension automatically, and Settings shows that the
+          extension holds your swap keys.</p>
+        <p><a id="site-link" href="/">Back to coreswaps.com</a> · <a href="#" id="show-all">Show the downloads for every browser</a></p>
+        <p>© <span id="year">2026</span> CoreSwaps S.A. · Powered by <a href="https://basicswapdex.com" target="_blank" rel="noopener">BasicSwap</a></p>
+      </footer>
+    </main>
+    <script src="install.js"></script>
+  </body>
+</html>

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CoreSwaps extension: browser checks</title>
+<link rel="stylesheet" href="../lib/ui.css">
+</head>
+<body>
+<header>
+  <h1>Browser checks</h1>
+  <p class="muted">What this browser gives an extension page: the things the core needs before the engine can live here.</p>
+</header>
+
+<section class="card">
+  <p id="ua" class="muted"></p>
+  <table class="checks" id="checks"></table>
+  <p class="row spaced">
+    <button type="button" id="run">Run again</button>
+    <button type="button" id="copy" class="secondary">Copy results</button>
+    <a href="../engine/engine.html" class="muted push">Engine</a>
+  </p>
+</section>
+
+<section class="card">
+  <h2>Hold a tunnel</h2>
+  <p class="muted">Opens one WebSocket through the proxy to the glue and reports when it closes. Leave the tab in the background meanwhile: the question is whether the browser lets an extension page keep a socket while it is not looked at.</p>
+  <p class="row">
+    <button type="button" id="hold" class="secondary">Open and hold</button>
+    <span id="hold-state" class="muted">—</span>
+  </p>
+</section>
+
+<script type="module" src="spike.js"></script>
+</body>
+</html>

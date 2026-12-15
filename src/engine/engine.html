@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CoreSwaps extension</title>
+<link rel="icon" type="image/png" href="../icons/icon-32.png">
+<link rel="stylesheet" href="../lib/ui.css">
+</head>
+<body>
+<header class="brand">
+  <h1><picture><source srcset="../icons/wordmark.svg" media="(prefers-color-scheme: dark)"><img src="../icons/wordmark-ink.svg" alt="CoreSwaps" width="203" height="24"></picture> <span>extension</span></h1>
+  <p class="muted">The swap engine runs in this tab. Keep it open while a swap is in flight; the website only shows what happens here.</p>
+</header>
+
+<section class="card">
+  <div id="restore-ok" class="banner" hidden>
+    <span class="mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="18" height="18">
+        <path d="M5 12.5 9.2 16.7 19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </span>
+    <span>
+      <strong>Restored</strong>
+      <span id="restore-ok-text" class="muted">This extension is running on the restored backup.</span>
+    </span>
+  </div>
+  <dl class="facts">
+    <dt>State</dt><dd id="state">loading</dd>
+    <dt>Glue</dt><dd id="glue">—</dd>
+    <dt>Network</dt><dd id="network">—</dd>
+    <dt>Swaps</dt><dd id="swaps">—</dd>
+    <dt>Backup</dt><dd id="backup-state">—</dd>
+    <dt id="scan-label" hidden>Restore</dt><dd id="scan" hidden>—</dd>
+  </dl>
+  <dl class="facts advanced" hidden>
+    <dt>Version</dt><dd id="version">—</dd>
+    <dt>Core</dt><dd id="core">—</dd>
+    <dt>Threads</dt><dd id="threads">—</dd>
+    <dt>Storage</dt><dd id="storage">—</dd>
+    <dt>Pages</dt><dd id="pages">none connected</dd>
+    <dt>Published package</dt><dd id="package">—</dd>
+  </dl>
+  <p id="error" class="error" hidden></p>
+</section>
+
+<section class="card">
+  <h2>Deposits to pay</h2>
+  <p class="muted">The addresses the engine made for the swaps waiting for a payment. Pay only an address that is listed here: the website shows the same address, and if it shows another, do not pay it.</p>
+  <ul id="deposits" class="deposits"></ul>
+  <p id="deposits-none" class="muted small">None waiting.</p>
+</section>
+
+<section id="found" class="card" hidden>
+  <h2>Found by the restore</h2>
+  <p class="muted">Coins that were paid to these keys before the restore from the recovery phrase. The swap they were meant for is not known here, so they can only go back to you. Give each an address of your own: the engine sends the coins there when the hour it keeps them is up, and at once where a button offers it. Keep this tab open until it has.</p>
+  <ul id="found-list" class="deposits"></ul>
+</section>
+
+<section id="previous" class="card" hidden>
+  <h2>Previous database</h2>
+  <p class="muted">The last restore set the database that was here before it aside, and no start on the restored one has succeeded yet. You can go back to it; the restored database is removed, and its backup file is still yours.</p>
+  <div class="row">
+    <button type="button" id="previous-go" class="secondary">Go back to the previous database</button>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Backup</h2>
+  <p id="backup-due" class="warn" hidden>No backup since the latest swap. Its keys live only in this extension until you download one.</p>
+  <p class="muted">The database and the secret that seals its seed, encrypted under a passphrase you choose. The same file the website makes; either can restore it.</p>
+  <form id="backup" class="row">
+    <input id="passphrase" type="password" autocomplete="new-password" placeholder="passphrase, at least 12 characters" minlength="12" required>
+    <button type="submit" id="backup-go" disabled>Download backup</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Restore</h2>
+  <p class="muted">Loads the swaps and keys from a backup file into this extension. Each backup should live in one browser at a time: two copies of the same keys acting on the same swap work against each other.</p>
+  <p class="muted">The file is checked before anything here is replaced. The current database is set aside, not deleted, until the restored one has started.</p>
+  <form id="restore">
+    <label class="field"><span>Backup file</span>
+      <input id="restore-file" type="file" accept=".bsxbackup" required></label>
+    <label class="field"><span>Passphrase</span>
+      <input id="restore-pass" type="password" autocomplete="current-password" minlength="12" required placeholder="the passphrase for this file"></label>
+    <label class="check">
+      <input id="restore-replace" type="checkbox">
+      <span>Replace the swaps in this extension with this file</span>
+    </label>
+    <p class="muted small">The swaps and keys already here are replaced by the ones in the file. If you still need what is here now, and it is not in that file, download a backup of it above first.</p>
+    <div class="row">
+      <button type="submit" id="restore-go" class="secondary" disabled>Restore</button>
+    </div>
+    <p id="restore-err" class="error" hidden></p>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Recovery phrase</h2>
+  <p class="muted">The words this extension's swap keys are made from. With the words and the day they were made, another browser can make the same keys again and find coins that were paid to them. The swap history does not come back that way; a backup file carries that. Anyone who has the words can take those coins, so write them on paper and keep them off this computer. The website cannot read them.</p>
+  <p id="phrase-none" class="muted small" hidden>The keys in this extension were made before recovery phrases were added, so they have none. A backup file is the way to carry them. Keys made from now on have a phrase.</p>
+  <ol id="phrase-words" class="phrase" translate="no" hidden></ol>
+  <p id="phrase-made" hidden></p>
+  <form id="phrase-set" autocomplete="off" hidden>
+    <p class="muted">Choose a code to show these words.</p>
+    <label class="field"><span>Code</span>
+      <input id="phrase-code-new" type="password" autocomplete="new-password" minlength="12" required placeholder="at least 12 characters"></label>
+    <label class="field"><span>Code again</span>
+      <input id="phrase-code-again" type="password" autocomplete="new-password" minlength="12" required></label>
+    <p class="muted small">The code itself is not kept. You type it each time you want to see the words. If you forget it, the words stay hidden. The extension keeps working, and a backup file still restores the swaps.</p>
+    <div class="row">
+      <button type="submit" class="secondary">Save and show the words</button>
+    </div>
+  </form>
+  <form id="phrase-ask" autocomplete="off" hidden>
+    <label class="field"><span>Code</span>
+      <input id="phrase-code" type="password" autocomplete="current-password" minlength="12" required></label>
+    <div class="row">
+      <button type="submit" class="secondary">Show the words</button>
+    </div>
+  </form>
+  <div class="row">
+    <button type="button" id="phrase-go" class="secondary" disabled>Show the words</button>
+  </div>
+  <p id="phrase-err" class="error" hidden></p>
+</section>
+
+<section class="card">
+  <h2>Restore from a recovery phrase</h2>
+  <p class="muted">Makes the swap keys again from their words. The engine then looks on each coin's chain, from the day the phrase was made, for coins paid to those keys, so they can be sent back to you. Use it when there is no backup file; the swap history is not restored.</p>
+  <div class="row">
+    <button type="button" id="phrase-restore-open" class="secondary">Restore from these words</button>
+  </div>
+  <form id="phrase-restore" autocomplete="off" hidden>
+    <label class="field"><span id="phrase-count">Recovery phrase</span>
+      <textarea id="phrase-text" rows="3" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required></textarea></label>
+    <label class="field"><span>Day the phrase was made</span>
+      <input id="phrase-day" type="date" required></label>
+    <p class="muted small">Not sure of the day? Pick an earlier one. A later one misses payments made before it; an earlier one only makes the Monero search longer, by a few minutes for each day.</p>
+    <label class="check">
+      <input id="phrase-replace" type="checkbox">
+      <span>Replace the swaps and keys in this extension</span>
+    </label>
+    <p class="muted small">The words are checked before anything here is replaced. The current database is set aside, not deleted, until the restored keys have started.</p>
+    <div class="row">
+      <button type="submit" id="phrase-restore-go" class="secondary" disabled>Restore</button>
+    </div>
+    <p id="phrase-restore-err" class="error" hidden></p>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Start over</h2>
+  <p class="muted">Deletes the swap keys, the swap history and the pinned certificates from this extension, and starts it again with new keys. Only safe with a backup, or when nothing here matters.</p>
+  <p id="wipe-busy" class="warn" hidden>A swap is in progress in this extension, so nothing is deleted until it has ended. To carry the swap to another browser instead, download a backup above and restore it there.</p>
+  <label id="wipe-word-field" class="field" hidden><span>The engine is not running, so it cannot say whether a swap is in progress. If one might be, restore a backup instead. To go on anyway, type <b>start over</b> and press the button again.</span>
+    <input id="wipe-word" type="text" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+  <div class="row">
+    <button type="button" id="wipe-go" class="danger" disabled>Forget everything in this extension</button>
+  </div>
+  <p id="wipe-err" class="error" hidden></p>
+</section>
+
+<button type="button" id="advanced-toggle" class="switch" role="switch" aria-checked="false">
+  <span class="switch-knob" aria-hidden="true"></span>
+  <span class="switch-label">Show advanced</span>
+  <span class="switch-state" id="advanced-state">Off</span>
+</button>
+
+<section class="card advanced" hidden>
+  <h2>Pinned certificates</h2>
+  <p class="muted">A server whose certificate changed is refused until the old pin is forgotten. Forget it here, then reload this tab.</p>
+  <ul id="pins" class="deposits"></ul>
+  <p id="pins-none" class="muted small">None yet.</p>
+</section>
+
+<section class="card advanced" hidden>
+  <h2>Proxy</h2>
+  <p class="muted">The shared proxy is used unless you name another wss address. ws is only for a proxy on this machine. Reload this tab after saving.</p>
+  <form id="proxy" class="row">
+    <input id="proxy-url" type="url" placeholder="wss://proxy.example/tcp" autocomplete="off">
+    <button type="submit" class="secondary">Save</button>
+    <button type="button" id="proxy-clear" class="secondary">Use the shared proxy</button>
+  </form>
+  <p id="proxy-now" class="muted small"></p>
+</section>
+
+<section class="card advanced" hidden>
+  <div class="loghead">
+    <h2>Engine log</h2>
+    <div class="actions">
+      <button type="button" id="log-toggle" class="secondary">Show</button>
+      <button type="button" id="log-export" class="secondary">Export</button>
+    </div>
+  </div>
+  <pre id="log" hidden></pre>
+</section>
+
+<footer class="muted advanced" hidden>
+  <a href="../spike/spike.html">Browser checks</a>
+</footer>
+<script type="module" src="engine.js"></script>
+</body>
+</html>
