@@ -273,6 +273,18 @@ button.small { padding: 4px 10px; font-size: 13px; }
 ul.deposits .refund { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 ul.deposits .refund input { flex: 1 1 260px; min-width: 0; font: 12px/1.45 var(--mono); }
 
+ul.scans { margin: 0 0 10px; padding-left: 18px; font-variant-numeric: tabular-nums; }
+ul.scans:empty { display: none; }
+ul.scans li + li { margin-top: 8px; }
+ul.scans progress { display: block; width: min(100%, 352px); height: 6px; margin-top: 6px; border: 0; border-radius: 999px; overflow: hidden; appearance: none; background: var(--line); }
+ul.scans progress::-webkit-progress-bar { background: var(--line); }
+ul.scans progress::-webkit-progress-value { background: var(--accent); border-radius: 999px; transition: width .4s; }
+ul.scans progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
+ul.scans .scan-act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 11px; margin-top: 9px; }
+ul.scans .scan-act[hidden] { display: none; }
+.row[hidden], ul.scans progress[hidden] { display: none; }
+ul.scans .scan-act small { font-size: 13px; }
+
 textarea {
   font: 14px/1.5 var(--mono);
   color: var(--text);

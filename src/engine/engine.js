@@ -4,6 +4,8 @@ import { PORT_ENGINE, PAGE_OPS, PAGE_METHODS, CONFIRM_METHODS, EXTENSION_PROTOCO
 import { encryptBackup, decryptBackup, downloadBytes } from "../lib/backup.js";
 import { ask, tell } from "../lib/dialog.js";
 import { workUnderWay } from "../lib/work.js";
+import { coinName, addressStarts, addressRefusal, addressCaution } from "../lib/address.js";
+import { scanProgress, scanText, canStop, stoppedAt, longAgo, dayAndTime, toMillis } from "../lib/scan.js";
 
 const ext = globalThis.browser ?? globalThis.chrome;
 const $ = (id) => document.getElementById(id);
@@ -24,6 +26,10 @@ const RESTORED_SECRET_KEY = "walletSecretRestored";
 const RESTORE_OK = "mbsx-restore-ok";
 const FUNDS_KEY = "fundsInFlight";
 const UNDER_WAY_KEY = "swapUnderWay";
+const RESTORED_FROM_KEY = "backupRestoredFrom";
+const SEARCH_KEY = "searchAfterRestore";
+const STOPS_LEFT_KEY = "scanStopsLeft";
+const SEARCH_QUIET_MS = 90_000;
 const CONFIRM_TIMEOUT_MS = 120_000;
 const LOG_MAX = 3000;
 
@@ -57,6 +63,8 @@ function fail(msg) {
   $("backup-go").disabled = true;
   attentionCount = 0;
   applyToolbarMark();
+  $("search").hidden = true;
+  $("backup-restored").hidden = true;
 }
 
 let logDraw = 0;
@@ -125,43 +133,267 @@ function showStatus() {
   set("pages", pages.size === 0 ? "none connected" : [...pages.values()].map((p) => p.origin).join(", ") + (unchecked ? " · unchecked" : ""), unchecked ? "warn" : undefined);
 }
 
+let lastInfo = null;
 async function showProtocol() {
   if (!client || !client.running) return;
   try {
     const info = await client.call("info");
     protocol = Number(info.protocol_version) || 0;
-    showScan(info);
+    lastInfo = info;
+    showSearch();
   } catch {
     return;
   }
   showStatus();
 }
 
-const COIN_NAMES = { BTC: "Bitcoin", LTC: "Litecoin", XMR: "Monero", PART: "Particl", FIRO: "Firo" };
-let restoredFromPhrase = false;
-function showScan(info) {
-  const parts = [];
-  let restoring = restoredFromPhrase;
-  for (const [ticker, coin] of Object.entries((info && info.coins) || {})) {
-    const scan = coin && coin.deposit_scan;
-    if (!scan) continue;
-    const name = Object.hasOwn(COIN_NAMES, ticker) ? COIN_NAMES[ticker] : ticker;
-    const from = Number(scan.from_height);
-    const to = Number(scan.to_height);
-    if (scan.from_height !== undefined) restoring = true;
-    if (scan.state === "scanning" && from > 0 && to >= from) parts.push(`${name}: reading blocks ${from.toLocaleString("en-US")} to ${to.toLocaleString("en-US")}`);
-    else if (scan.state === "searching") parts.push(`${name}: finding where to start`);
-    else if (scan.state === "catching_up") parts.push(`${name}: catching up with the chain`);
-    else if (scan.state === "checking") parts.push(`${name}: checking its addresses`);
-    else if (scan.state === "scanning" && from > 0) parts.push(`${name}: finishing the search`);
-    else if (scan.state === "scanning") parts.push(`${name}: checking its addresses`);
-    else parts.push(`${name}: searching`);
-  }
-  if (!restoring) parts.length = 0;
-  $("scan-label").hidden = parts.length === 0;
-  $("scan").hidden = parts.length === 0;
-  if (parts.length) set("scan", `looking for earlier payments · ${parts.join(" · ")}`, "warn");
+let searchKind = "";
+let restoredFrom = "";
+let stopsLeft = [];
+let scanSeen = false;
+let searchWatching = false;
+let searchBusy = "";
+let searchDrawn = "";
+let searchFinishedNoted = false;
+
+async function loadSearchState() {
+  try {
+    const got = await ext.storage.local.get([RESTORED_FROM_KEY, SEARCH_KEY, STOPS_LEFT_KEY]);
+    const kind = got && got[SEARCH_KEY];
+    searchKind = kind === "phrase" || kind === "backup" ? kind : "";
+    restoredFrom = got && typeof got[RESTORED_FROM_KEY] === "string" ? got[RESTORED_FROM_KEY] : "";
+    const left = got && got[STOPS_LEFT_KEY];
+    stopsLeft = Array.isArray(left) ? left.filter((x) => typeof x === "string").slice(-20) : [];
+  } catch {}
 }
+
+function showSearchError(msg) {
+  const el = $("search-err");
+  el.textContent = msg || "";
+  el.hidden = !msg;
+}
+
+async function searchAct(key, what) {
+  if (searchBusy || restoring) return;
+  showSearchError("");
+  searchBusy = key;
+  showSearch();
+  try {
+    await what();
+    await showProtocol();
+  } catch (e) {
+    showSearchError(e && e.message ? e.message : String(e));
+  } finally {
+    searchBusy = "";
+    showSearch();
+  }
+}
+
+function showSearch() {
+  const info = lastInfo;
+  const coins = Object.entries((info && info.coins) || {}).filter(([, c]) => c);
+  const scans = coins.filter(([, c]) => c.deposit_scan);
+  if (scans.length > 0) scanSeen = true;
+  const restored = !!searchKind;
+  const afterBackup = searchKind === "backup";
+  const asking = !!(info && info.swap_recovery);
+  const stopKey = (t, c) => `${t}:${stoppedAt(c)}`;
+  const stopped = coins.filter(([t, c]) => stoppedAt(c) >= 0 && !stopsLeft.includes(stopKey(t, c)));
+  const quiet = startedAt > 0 && Date.now() - startedAt > SEARCH_QUIET_MS;
+  const finished = restored && !!info && scans.length === 0 && !asking && (scanSeen || quiet);
+  const restoringNow = scans.some(([, c]) => c.deposit_scan.from_height !== undefined);
+  const showing = !restoring && !fatal && (restored || restoringNow || stopped.length > 0);
+  searchWatching = showing && ((restored && !finished) || restoringNow);
+  if (finished && !searchFinishedNoted) {
+    searchFinishedNoted = true;
+    ext.storage.local.remove(SEARCH_KEY).catch(() => {});
+  }
+
+  const onlyStopped = !restored && !restoringNow;
+  const line = !showing || finished ? ""
+    : onlyStopped ? "a search was stopped before its end · see below"
+    : afterBackup ? "looking for swaps made after the backup · see below"
+    : "looking for earlier payments · see below";
+  $("scan-label").hidden = !line;
+  $("scan").hidden = !line;
+  if (line) set("scan", line, "warn");
+
+  $("search").hidden = !showing;
+  if (!showing) { searchDrawn = ""; return; }
+
+  const names = stopped.map(([t]) => coinName(t)).join(" and ");
+  $("search-title").textContent = onlyStopped ? `${names} search stopped`
+    : afterBackup ? "Looking for swaps made after the backup"
+    : restored ? "Restored from the recovery phrase"
+    : "Looking for earlier payments";
+  const some = stopped.length > 0;
+  $("search-text").textContent = onlyStopped
+    ? "The search for coins paid to this extension's keys was stopped before it reached the end of the chain. It can go on from the same block. Keep this tab open while it does."
+    : finished && afterBackup
+      ? `${some ? "The swap server has answered, and a search was stopped before its end." : "The chains have been searched and the swap server has answered."} A swap that was still running is back on the website under Your swaps, and coins that were paid but not swapped are listed on this tab as found by the restore. If nothing is listed, nothing was ${some ? "found so far" : "open"}.`
+      : finished
+        ? `The keys are back${some ? ", and a search was stopped before its end" : " and the chains have been searched"}. Coins that were paid to them are listed on this tab as found by the restore; if nothing is listed, nothing was found${some ? " so far" : ""}.`
+        : `${restored && !afterBackup ? "The keys are back. " : ""}The engine is looking on each coin's chain for coins paid to these keys, which takes a few minutes${afterBackup ? ", and then asks the swap server for swaps that are still open" : ""}. Keep this tab open while it does; after a reload it starts the search again. Anything it finds appears on this tab and on the website under Your swaps.`;
+
+  const rows = [
+    ...(finished ? [] : scans.map(([t, c]) => ({ t, c, mode: "scan", act: canStop(c) }))),
+    ...stopped.map(([t, c]) => ({ t, c, mode: "stopped", act: true })),
+  ];
+  const list = $("search-list");
+  const shape = JSON.stringify([rows.map((r) => [r.t, r.mode, r.act, r.mode === "stopped" ? stoppedAt(r.c) : 0]), searchBusy, afterBackup]);
+  if (shape !== searchDrawn) {
+    searchDrawn = shape;
+    list.replaceChildren(...rows.map((r) => {
+      const li = document.createElement("li");
+      const text = document.createElement("span");
+      text.className = "scan-text";
+      const bar = document.createElement("progress");
+      bar.hidden = true;
+      bar.setAttribute("aria-label", `${coinName(r.t)} blocks read`);
+      li.append(text, bar);
+      if (r.act) {
+        const act = document.createElement("span");
+        act.className = "scan-act";
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "secondary small";
+        button.disabled = !!searchBusy;
+        if (r.mode === "scan") {
+          button.textContent = searchBusy === `stop:${r.t}` ? "Stopping…" : `Stop the ${coinName(r.t)} search`;
+          button.addEventListener("click", () => void searchAct(`stop:${r.t}`, () => client.call("stopDepositScan", { coin: r.t })));
+          const note = document.createElement("small");
+          note.className = "muted";
+          note.textContent = `It can go on later from the same block.${afterBackup ? " The swap server is asked once no search is running." : ""}`;
+          act.append(button, note);
+        } else {
+          const from = stoppedAt(r.c);
+          button.textContent = searchBusy === `go:${r.t}` ? "Starting…" : "Continue the search";
+          button.addEventListener("click", () => void searchAct(`go:${r.t}`, () => client.call("rescanDeposits", { coin: r.t, from_height: from })));
+          act.append(button);
+        }
+        li.append(act);
+      }
+      return li;
+    }));
+  }
+  rows.forEach((r, i) => {
+    const li = list.children[i];
+    if (!li) return;
+    const name = coinName(r.t);
+    li.querySelector(".scan-text").textContent = r.mode === "scan"
+      ? scanText(r.t, r.c)
+      : `${name}: stopped at block ${stoppedAt(r.c).toLocaleString("en-US")}. Coins paid in ${name} after that block have not been looked for.`;
+    const bar = li.querySelector("progress");
+    const p = r.mode === "scan" ? scanProgress(r.c) : null;
+    bar.hidden = !p;
+    if (p) { bar.max = p.total; bar.value = p.done; }
+  });
+
+  const note = $("search-note");
+  const waiting = finished || onlyStopped ? ""
+    : scans.length === 0 && asking ? "Asking the swap server for this wallet's open swaps…"
+    : scans.length === 0 && stopped.length === 0 ? "Starting the search…"
+    : "";
+  note.textContent = waiting;
+  note.hidden = !waiting;
+  $("search-actions").hidden = !(finished || onlyStopped);
+  $("search-done").hidden = !finished;
+  $("search-leave").hidden = !onlyStopped;
+  $("search-leave").dataset.keys = JSON.stringify(stopped.map(([t, c]) => stopKey(t, c)));
+}
+
+$("search-done").addEventListener("click", () => {
+  searchKind = "";
+  ext.storage.local.remove(SEARCH_KEY).catch(() => {});
+  showSearchError("");
+  showSearch();
+});
+$("search-leave").addEventListener("click", () => {
+  let keys = [];
+  try { keys = JSON.parse($("search-leave").dataset.keys || "[]"); } catch {}
+  stopsLeft = [...new Set([...stopsLeft, ...keys])].slice(-20);
+  ext.storage.local.set({ [STOPS_LEFT_KEY]: stopsLeft }).catch(() => {});
+  showSearchError("");
+  showSearch();
+});
+
+let depositsSeen = null;
+function showBackupRestored() {
+  const box = $("backup-restored");
+  const show = !!restoredFrom && !searchKind && !restoring && !fatal && !!client && client.running;
+  box.hidden = !show;
+  if (!show) return;
+  const age = longAgo(restoredFrom);
+  const made = dayAndTime(restoredFrom);
+  $("backup-restored-title").textContent = `Restored from a backup${age ? ` made ${age}` : ""}`;
+  const holds = $("backup-restored-holds");
+  holds.hidden = depositsSeen === null;
+  if (depositsSeen === null) return;
+  const madeAt = toMillis(restoredFrom);
+  const count = depositsSeen.filter((d) => madeAt === null || (toMillis(d && d.created_at) ?? 0) <= madeAt).length;
+  if (count === 0) {
+    holds.className = "warn";
+    holds.textContent = `This backup${made ? `, saved ${made},` : ""} holds no swaps. If you expected to see one, an older file was probably chosen: restore the newest backup file below.`;
+  } else {
+    holds.className = "muted";
+    holds.textContent = `The file${made ? ` was saved ${made} and` : ""} holds ${count} ${count === 1 ? "swap" : "swaps"}, listed on the website under Your swaps.`;
+  }
+}
+
+$("after-backup-no").addEventListener("click", () => {
+  restoredFrom = "";
+  ext.storage.local.remove(RESTORED_FROM_KEY).catch(() => {});
+  showBackupRestored();
+});
+
+$("after-backup-go").addEventListener("click", async () => {
+  const err = $("after-backup-err");
+  const show = (msg) => { err.textContent = msg; err.hidden = false; };
+  err.hidden = true;
+  if (restoring || !client || !client.running) return;
+  const inFlight = fundsNoted === true;
+  if (!await ask({
+    title: "Look for swaps made after this backup?",
+    text: `The keys stay the same. The list of swaps from the backup is replaced by what the search finds on the blockchains and at the swap server, so swaps that already ended are no longer listed. Your backup file still has them. Keep this tab open while it searches; it takes a few minutes.${inFlight ? " A swap in this extension has coins in flight right now: if you can, let it end first." : ""}`,
+    yes: "Start the search",
+    danger: inFlight,
+  })) return;
+  const btn = $("after-backup-go");
+  btn.disabled = true;
+  btn.textContent = "Starting…";
+  let replaced = false;
+  try {
+    if (!client || !client.running || !client.opfs) throw new Error("The swap engine is not running, so the search cannot start. Nothing was changed.");
+    let got;
+    try {
+      got = await client.call("recoveryPhrase", { password: await walletSecret() });
+    } catch (e) {
+      if (/No recovery phrase is kept/.test(e && e.message ? e.message : "")) throw new Error("The keys in this backup were made before recovery phrases were kept, so the search cannot run. Nothing was changed.");
+      throw e;
+    }
+    const phrase = cleanPhrase(got.phrase);
+    const day = String(got.birthday);
+    const verdict = await checkPhrase(phrase, day);
+    if (verdict !== "ok") throw new Error(`The keys could not be checked for the search (${verdict}). Nothing was changed.`);
+    replaced = true;
+    await installPhrase(phrase, day, "backup");
+  } catch (error) {
+    const msg = error && error.message ? error.message : String(error);
+    pushLog(`the search after the backup did not start: ${msg}`, "error");
+    if (replaced) {
+      await tell("The search could not start", msg);
+      leaving = true;
+      location.reload();
+      return;
+    }
+    show(msg);
+  } finally {
+    if (!leaving) {
+      btn.disabled = false;
+      btn.textContent = "Look for swaps made after this backup";
+    }
+  }
+});
 
 let attentionCount = 0;
 let attentionGen = 0;
@@ -223,6 +455,8 @@ async function showDeposits() {
     return;
   }
   const open = (listed.deposits || []).filter((d) => d.payable && !d.cancelled);
+  depositsSeen = listed.deposits || [];
+  showBackupRestored();
   void markAttention(listed.deposits || []);
   void showBackupDue(listed.deposits || []);
   showFound((listed.deposits || []).filter((d) => d.state === "RECOVERED" && !d.cancelled));
@@ -306,7 +540,7 @@ function showFound(found) {
       input.type = "text";
       input.autocomplete = "off";
       input.spellcheck = false;
-      const starts = { BTC: "bc1q", LTC: "ltc1q" }[d.coin];
+      const starts = addressStarts(d.coin);
       input.placeholder = starts ? `your ${d.coin} address to send it back to (starts with ${starts})` : `your ${d.coin} address to send it back to`;
       const save = document.createElement("button");
       save.type = "button";
@@ -318,10 +552,11 @@ function showFound(found) {
         save.disabled = true;
         try {
           const checked = await client.call("validateAddress", { coin: d.coin, address });
-          if (!checked || checked.valid !== true) throw new Error(starts ? `That is not a ${d.coin} address the engine can send to. Use one that starts with ${starts}.` : `That is not a ${d.coin} address.`);
+          if (!checked || checked.valid !== true) throw new Error(addressRefusal(d.coin, checked && checked.reason));
+          const caution = addressCaution(d.coin, address);
           if (!await ask({
             title: `Send the ${d.coin} back to this address?`,
-            text: `It goes to ${address}. The address cannot be changed afterwards.`,
+            text: `It goes to ${address}. The address cannot be changed afterwards.${caution ? ` ${caution}` : ""}`,
             yes: "Save the address",
             danger: true,
           })) { save.disabled = false; return; }
@@ -569,10 +804,10 @@ async function boot() {
   $("phrase-go").disabled = false;
   armRestore();
   armWipe();
+  await loadSearchState();
   const restored = await consumeRestoreOk();
   if (restored) {
-    restoredFromPhrase = restored === "phrase";
-    if (restoredFromPhrase) $("restore-ok-text").textContent = "The keys were made again from the recovery phrase. The engine is now looking on each chain for earlier payments; what it finds is listed on this tab.";
+    if (restored === "phrase") $("restore-ok-text").textContent = "The keys were made again from the recovery phrase. The engine is now looking on each chain for earlier payments; what it finds is listed on this tab.";
     $("restore-ok").hidden = false;
   }
   showStatus();
@@ -587,7 +822,14 @@ async function boot() {
   void showDeposits();
   await discardPrevious();
   void showPrevious();
-  setInterval(() => { if (!client) return; showStatus(); void showSwaps(); }, 1000);
+  void showProtocol();
+  let ticks = 0;
+  setInterval(() => {
+    if (!client) return;
+    showStatus();
+    void showSwaps();
+    if (++ticks % 3 === 0 && (searchWatching || (searchKind && !searchFinishedNoted))) void showProtocol();
+  }, 1000);
   setInterval(() => { if (!client) return; void showDeposits(); void readRequests(); if (client.connected) void showProtocol(); }, 5000);
   window.addEventListener("beforeunload", (e) => {
     if (leaving) return;
@@ -832,7 +1074,9 @@ async function checkDepositTerms(args) {
   };
   const address = async (coin, value, what) => {
     const r = await client.call("validateAddress", { coin, address: value });
-    if (!r || r.valid !== true) throw new Error(`${what} is not a ${coin} address.`);
+    if (r && r.valid === true) return;
+    const named = r && (r.reason === "integrated" || r.reason === "witness_version");
+    throw new Error(named ? `${what}: ${addressRefusal(coin, r.reason)}` : `${what} is not a ${coin} address.`);
   };
   await amount(text("coin_from"), text("amount_from"), "The amount to send");
   await amount(text("coin_to"), text("min_amount_to"), "The minimum to receive");
@@ -1150,7 +1394,7 @@ async function rollBack() {
   await opfsRemove(live);
   await opfsRename(previous, live);
   await ext.storage.local.set({ [SECRET_KEY]: secret });
-  await ext.storage.local.remove([PREVIOUS_SECRET_KEY, RESTORED_SECRET_KEY]);
+  await ext.storage.local.remove([PREVIOUS_SECRET_KEY, RESTORED_SECRET_KEY, RESTORED_FROM_KEY, SEARCH_KEY, STOPS_LEFT_KEY]);
   location.reload();
 }
 
@@ -1279,6 +1523,8 @@ async function installBackup(meta, db) {
   restoring = true;
   leaving = true;
   set("state", "checking the backup", "warn");
+  $("search").hidden = true;
+  $("backup-restored").hidden = true;
   $("backup-go").disabled = true;
   if (client.alive) client.terminate();
   client = null;
@@ -1350,6 +1596,10 @@ async function installBackup(meta, db) {
     const msg = e && e.message ? e.message : String(e);
     throw new Error(`${msg}. The extension's swap state is ${state}.`);
   }
+  try {
+    await ext.storage.local.remove([SEARCH_KEY, STOPS_LEFT_KEY, RESTORED_FROM_KEY]);
+    if (typeof meta.created_at === "string" && toMillis(meta.created_at) !== null) await ext.storage.local.set({ [RESTORED_FROM_KEY]: meta.created_at });
+  } catch {}
   await markRestoreOk();
   location.reload();
 }
@@ -1739,12 +1989,14 @@ async function checkPhrase(phrase, day) {
   }
 }
 
-async function installPhrase(phrase, day) {
+async function installPhrase(phrase, day, kind = "phrase") {
   if (!client || !client.opfs) throw new Error("This extension has no persistent storage to restore into.");
   const dir = client.dataDir(config.core.chain);
   restoring = true;
   leaving = true;
-  set("state", "restoring from the recovery phrase", "warn");
+  set("state", kind === "backup" ? "starting the search for swaps made after the backup" : "restoring from the recovery phrase", "warn");
+  $("search").hidden = true;
+  $("backup-restored").hidden = true;
   $("backup-go").disabled = true;
   $("phrase-go").disabled = true;
   hidePhrase();
@@ -1791,7 +2043,11 @@ async function installPhrase(phrase, day) {
     const msg = e && e.message ? e.message : String(e);
     throw new Error(`${msg}. The extension's swap state is ${state}.`);
   }
-  await markRestoreOk("phrase");
+  try {
+    await ext.storage.local.remove([RESTORED_FROM_KEY, STOPS_LEFT_KEY]);
+    await ext.storage.local.set({ [SEARCH_KEY]: kind === "backup" ? "backup" : "phrase" });
+  } catch {}
+  if (kind !== "backup") await markRestoreOk("phrase");
   location.reload();
 }
 
@@ -1860,7 +2116,7 @@ async function wipe() {
   if (client && client.alive) client.terminate();
   client = null;
   await opfsRemove(`/opfs/mbsx/${config.core.chain}`);
-  await ext.storage.local.remove([SECRET_KEY, PREVIOUS_SECRET_KEY, RESTORED_SECRET_KEY, BACKUP_AT_KEY, TERMS_KEY, FUNDS_KEY, UNDER_WAY_KEY]);
+  await ext.storage.local.remove([SECRET_KEY, PREVIOUS_SECRET_KEY, RESTORED_SECRET_KEY, BACKUP_AT_KEY, TERMS_KEY, FUNDS_KEY, UNDER_WAY_KEY, RESTORED_FROM_KEY, SEARCH_KEY, STOPS_LEFT_KEY]);
   location.reload();
 }
 

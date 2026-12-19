@@ -44,6 +44,30 @@
   <p id="error" class="error" hidden></p>
 </section>
 
+<section id="backup-restored" class="card" hidden>
+  <h2 id="backup-restored-title">Restored from a backup</h2>
+  <p id="backup-restored-holds" class="muted" hidden></p>
+  <p class="muted">A backup holds your swaps as they were when it was made. If you paid or accepted an offer after that, the swap is not in the file, and what you see here and on the website can be out of date. A deposit can show as not paid, or as paid too late, while its swap is still running.</p>
+  <p class="muted">If that could be the case, look for it before you do anything else, and do not refund a deposit that may belong to a running swap.</p>
+  <div class="row">
+    <button type="button" id="after-backup-go">Look for swaps made after this backup</button>
+    <button type="button" id="after-backup-no" class="secondary">Nothing started after it</button>
+  </div>
+  <p id="after-backup-err" class="error" hidden></p>
+</section>
+
+<section id="search" class="card" hidden>
+  <h2 id="search-title">Looking for earlier payments</h2>
+  <p id="search-text" class="muted"></p>
+  <ul id="search-list" class="scans"></ul>
+  <p id="search-note" class="muted small" hidden></p>
+  <p id="search-err" class="error" hidden></p>
+  <div id="search-actions" class="row" hidden>
+    <button type="button" id="search-done" class="secondary">Done</button>
+    <button type="button" id="search-leave" class="secondary">Leave it stopped</button>
+  </div>
+</section>
+
 <section class="card">
   <h2>Deposits to pay</h2>
   <p class="muted">The addresses the engine made for the swaps waiting for a payment. Pay only an address that is listed here: the website shows the same address, and if it shows another, do not pay it.</p>
@@ -68,16 +92,17 @@
 <section class="card">
   <h2>Backup</h2>
   <p id="backup-due" class="warn" hidden>No backup since the latest swap. Its keys live only in this extension until you download one.</p>
-  <p class="muted">The database and the secret that seals its seed, encrypted under a passphrase you choose. The same file the website makes; either can restore it.</p>
+  <p class="muted">A backup is one encrypted file with everything this extension keeps: the seed your swap keys are made from, and your swaps. The recovery phrase below makes the keys again, but only a backup file carries the swaps. Download one after you start each swap, so that you can finish it in another browser if this one loses its data. It is the same file the website makes; either can restore it.</p>
   <form id="backup" class="row">
     <input id="passphrase" type="password" autocomplete="new-password" placeholder="passphrase, at least 12 characters" minlength="12" required>
     <button type="submit" id="backup-go" disabled>Download backup</button>
   </form>
+  <p class="muted small">Write the passphrase down. It isn't stored anywhere, and the backup can't be opened without it. Keep the file and the passphrase to yourself: whoever has both can take coins that are in a swap.</p>
 </section>
 
 <section class="card">
   <h2>Restore</h2>
-  <p class="muted">Loads the swaps and keys from a backup file into this extension. Each backup should live in one browser at a time: two copies of the same keys acting on the same swap work against each other.</p>
+  <p class="muted">Loads the swaps and keys from a backup file into this extension. The newest file is best. An older one still holds the same seed, so a swap made after it can be found again, but only by a search that takes several minutes. Each backup should live in one browser at a time: two copies of the same keys acting on the same swap work against each other.</p>
   <p class="muted">The file is checked before anything here is replaced. The current database is set aside, not deleted, until the restored one has started.</p>
   <form id="restore">
     <label class="field"><span>Backup file</span>

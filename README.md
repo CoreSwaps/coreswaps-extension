@@ -4,7 +4,7 @@ The CoreSwaps extension runs the atomic-swap engine in the browser and keeps the
 
 A swap is between you and another trader. Bitcoin, Monero, and Litecoin stay on their own blockchains. Before any coins are sent, the extension asks in its own window. The swap keeps running after you close the site tab. If a swap cannot finish, the coins you locked go back to a refund address you chose.
 
-This repository is version **0.2.23**.
+This repository is version **0.2.24**.
 
 ## Install
 

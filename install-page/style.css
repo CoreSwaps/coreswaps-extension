@@ -60,7 +60,7 @@
 html { background: var(--bg); }
 body { margin: 0; color: var(--text); -webkit-font-smoothing: antialiased; }
 body::before { content: ""; position: fixed; z-index: -1; top: 0; left: 0; right: 0; height: 30rem; pointer-events: none; background: radial-gradient(60% 100% at 50% 0%, var(--wash), transparent 70%); }
-main { max-width: 70rem; margin: 0 auto; padding: 2.5rem max(1rem, env(safe-area-inset-right)) 3.5rem max(1rem, env(safe-area-inset-left)); display: flex; flex-direction: column; gap: 1rem; }
+main { max-width: 82rem; margin: 0 auto; padding: 2.5rem max(1rem, env(safe-area-inset-right)) 3.5rem max(1rem, env(safe-area-inset-left)); display: flex; flex-direction: column; gap: 1rem; }
 .intro { display: flex; align-items: center; gap: 1.1rem; margin-bottom: .75rem; }
 .intro img { border-radius: 14px; flex: none; box-shadow: var(--shadow-logo); }
 .intro p { margin: .35rem 0 0; font-family: var(--mono); font-size: .9rem; line-height: 1.7; }
@@ -108,9 +108,10 @@ footer { text-align: center; margin-top: .75rem; }
 /* The site header, the same as on coreswaps.com. */
 :root { --shadow-key: 0 1px 2px rgba(16, 24, 40, .08); --show-on-light-block: block; }
 header.site { position: sticky; top: 0; z-index: 20; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 84%, transparent); -webkit-backdrop-filter: saturate(1.4) blur(12px); backdrop-filter: saturate(1.4) blur(12px); }
-header.site .bar { display: flex; align-items: center; gap: 1.25rem; width: 100%; max-width: 70rem; margin: 0 auto; padding: .85rem max(1.25rem, env(safe-area-inset-right)) .85rem max(1.25rem, env(safe-area-inset-left)); }
-header.site .brand { display: inline-flex; align-items: center; flex: none; }
+header.site .bar { display: flex; align-items: center; gap: 1.25rem; width: 100%; max-width: 82rem; margin: 0 auto; padding: .85rem max(1.25rem, env(safe-area-inset-right)) .85rem max(1.25rem, env(safe-area-inset-left)); }
+header.site .brand { display: inline-flex; align-items: center; flex: none; gap: .45rem; }
 header.site .brand img { height: 1.24rem; width: auto; }
+header.site .brand .beta { padding: .05rem .4rem; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--muted); font-size: .62rem; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; line-height: 1.45; }
 header.site .brand .on-light { display: var(--show-on-light); }
 header.site .brand .on-dark { display: var(--show-on-dark); }
 header.site nav { display: flex; gap: .2rem; flex: 1; }
