@@ -3,7 +3,8 @@ import { opfsExists, opfsRemove, opfsRename, opfsWriteFile } from "../core/js/op
 import { PORT_ENGINE, PAGE_OPS, PAGE_METHODS, CONFIRM_METHODS, EXTENSION_PROTOCOL } from "../lib/protocol.js";
 import { encryptBackup, decryptBackup, downloadBytes } from "../lib/backup.js";
 import { ask, tell } from "../lib/dialog.js";
-import { workUnderWay } from "../lib/work.js";
+import { workUnderWay, busyWith, coinsListed } from "../lib/work.js";
+import { referrerName } from "../lib/referrer.js";
 import { coinName, addressStarts, addressRefusal, addressCaution } from "../lib/address.js";
 import { scanProgress, scanText, canStop, stoppedAt, longAgo, dayAndTime, toMillis } from "../lib/scan.js";
 
@@ -413,7 +414,8 @@ function depositNeedsYou(d, offers) {
   if (d.payable && (state === "WAITING" || state === "SHORT")) return true;
   if (state === "REQUESTED" && offers > 0) return true;
   if (state === "RECOVERED") return true;
-  return Number(d.received) > 0 && (state === "NO_OFFER" || ((state === "SHORT" || state === "EXPIRED") && !d.payable));
+  if (state === "NO_OFFER") return Number(d.received) > 0 && coinsListed(d);
+  return Number(d.received) > 0 && (state === "SHORT" || state === "EXPIRED") && !d.payable;
 }
 
 function applyToolbarMark() {
@@ -1082,6 +1084,10 @@ async function checkDepositTerms(args) {
   await amount(text("coin_to"), text("min_amount_to"), "The minimum to receive");
   await address(text("coin_to"), text("address_to"), "The address to receive at");
   await address(text("coin_from"), text("refund_address"), "The refund address");
+  // A referrer is never worth refusing a swap for: one that is not a name is left out.
+  const named = referrerName(args.referrer);
+  if (named) args.referrer = named;
+  else delete args.referrer;
 }
 
 let preparing = false;
@@ -1213,8 +1219,13 @@ async function openConfirmWindow(url) {
     left = Math.max(0, (current.left || 0) + (current.width || width) - width - 16);
     top = Math.max(0, (current.top || 0) + 64);
   } catch {}
-  const win = await ext.windows.create({ url, type: "popup", width, height, left, top, focused: true });
-  return win.id;
+  const size = { url, type: "popup", width, height, focused: true };
+  try {
+    return (await ext.windows.create({ ...size, left, top })).id;
+  } catch {
+    // A browser refuses a place that is mostly off the screen, as beside a window that hangs over its edge.
+    return (await ext.windows.create(size)).id;
+  }
 }
 
 function paymentSeen(d) {
@@ -1461,14 +1472,21 @@ async function confirmReplace(box = "restore-replace", tick = "Tick the box to r
       danger: true,
     });
   }
-  let active = true;
+  let busy = "swap";
   try {
-    const r = await client.call("hasActiveSwaps");
-    active = !!(r && r.has_active_swaps);
+    busy = await busyKind();
   } catch {
-    active = true;
+    busy = "swap";
   }
-  if (!active) return true;
+  if (busy === "clear") return true;
+  if (busy === "search") {
+    return ask({
+      title: "Still looking for earlier payments",
+      text: "No swap is running, but the engine is still checking the blockchains for coins paid to this extension's keys. Restoring now ends that search and replaces the keys.",
+      yes: "Restore anyway",
+      danger: true,
+    });
+  }
   return ask({
     title: "A swap is in progress",
     text: "Restoring now replaces its keys, and it can no longer complete in this extension.",
@@ -2097,14 +2115,38 @@ function armWipe() {
   if (claimed && config && !restoring) $("wipe-go").disabled = false;
 }
 
+// What keeps the engine busy: "clear", "swap", or "search" when all it does is look for
+// earlier payments. Anything that cannot be read counts as a swap.
+async function busyKind() {
+  const r = await client.call("hasActiveSwaps");
+  if (!(r && r.has_active_swaps)) return "clear";
+  try {
+    const info = await client.call("info");
+    const searching = !!(info && info.swap_recovery)
+      || Object.values((info && info.coins) || {}).some((c) => c && c.deposit_scan);
+    if (!searching) return "swap";
+    const [d, q, s] = await Promise.all([client.call("deposits"), client.call("requests"), client.call("swaps")]);
+    if (!Array.isArray(d && d.deposits) || !Array.isArray(q && q.requests) || !Array.isArray(s && s.swaps)) return "swap";
+    return busyWith(d.deposits, q.requests, s.swaps, Date.now());
+  } catch {
+    return "swap";
+  }
+}
+
 async function swapsInProgress() {
   if (!client || !client.running || !client.alive || fatal) return "unknown";
   try {
-    const r = await client.call("hasActiveSwaps");
-    return r && r.has_active_swaps ? "active" : "clear";
+    return await busyKind();
   } catch (e) {
     throw new Error(`Whether a swap is in progress could not be checked (${e && e.message ? e.message : e}). Reload this tab and try again.`);
   }
+}
+
+function showWipeBusy(kind) {
+  $("wipe-busy").textContent = kind === "search"
+    ? "No swap is running, but the engine is still checking the blockchains for earlier payments to this extension's keys. Nothing is deleted until that has finished."
+    : "A swap is in progress in this extension, so nothing is deleted until it has ended. To carry the swap to another browser instead, download a backup above and restore it there.";
+  $("wipe-busy").hidden = false;
 }
 
 async function wipe() {
@@ -2130,7 +2172,7 @@ $("wipe-go").addEventListener("click", async () => {
   let going = false;
   try {
     const state = await swapsInProgress();
-    if (state === "active") { $("wipe-busy").hidden = false; return; }
+    if (state === "swap" || state === "search") { showWipeBusy(state); return; }
     if (state === "unknown") {
       const field = $("wipe-word-field");
       if (field.hidden) { field.hidden = false; $("wipe-word").focus(); return; }
@@ -2150,7 +2192,7 @@ $("wipe-go").addEventListener("click", async () => {
     if (!sure || restoring) return;
     if (state === "clear") {
       const now = await swapsInProgress();
-      if (now === "active") { $("wipe-busy").hidden = false; return; }
+      if (now === "swap" || now === "search") { showWipeBusy(now); return; }
       if (now === "unknown") { $("wipe-word-field").hidden = false; return; }
     }
     going = true;

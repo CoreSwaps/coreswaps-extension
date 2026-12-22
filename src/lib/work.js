@@ -11,6 +11,35 @@ function toMillis(t) {
   return isNaN(ms) ? null : ms;
 }
 
+const DEPOSIT_AT_REST = new Set(["SWEPT", "SPENT", "EXPIRED", "CANCELLED"]);
+const REQUEST_AT_REST = new Set(["ERROR", "EXPIRED", "REVOKED"]);
+
+// The engine says it is busy for a swap, a request, or a deposit it watches, and also while
+// it only looks for earlier payments. Given that a search is running, this says whether
+// anything else is: "search" only when every deposit, request and swap is at rest. A state
+// it does not know counts as a swap. Same rule as busyWith in web/src/lib/status.ts.
+export function busyWith(deposits, requests, swaps, now) {
+  const stateOf = (x) => String((x && x.state) ?? "").trim().toUpperCase();
+  if (deposits.some((d) => !DEPOSIT_AT_REST.has(stateOf(d)))) return "swap";
+  if (swaps.some((s) => !ENDED.has(stateOf(s)))) return "swap";
+  const open = requests.some((r) => {
+    if (REQUEST_AT_REST.has(stateOf(r))) return false;
+    const t = r ? r.expire_at : undefined;
+    const until = typeof t === "number" || typeof t === "string" ? toMillis(t) : null;
+    return until === null || until > now;
+  });
+  return open ? "swap" : "search";
+}
+
+// Whether the engine still lists coins at the deposit address. The received amount is not
+// cleared when they leave. Same rule as coinsListed in web/src/lib/status.ts.
+export function coinsListed(d) {
+  const num = (v) => parseFloat(v || "0") || 0;
+  if (!d) return false;
+  if (!Array.isArray(d.payments)) return num(d.received) > 0 || num(d.unconfirmed) > 0;
+  return d.payments.reduce((n, p) => n + num(p && p.amount), 0) + num(d.unconfirmed) > 0;
+}
+
 export function workUnderWay(swaps, requests, now) {
   const stateOf = (x) => String((x && x.state) || "").toUpperCase();
   const list = Array.isArray(swaps) ? swaps.filter(Boolean) : [];

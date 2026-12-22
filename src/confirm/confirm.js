@@ -282,6 +282,9 @@ function render() {
     body.appendChild(pair(a.amount_from, coin(a.coin_from), a.min_amount_to, coin(a.coin_to), true, details.prices));
     body.appendChild(field(`Receive ${coin(a.coin_to)} at`, a.address_to));
     body.appendChild(field(`Refund ${coin(a.coin_from)} to`, a.refund_address));
+    if (typeof a.referrer === "string" && /^[a-z0-9._-]{1,64}$/.test(a.referrer)) {
+      body.appendChild(el("p", `Referred by ${a.referrer}. The fee you pay is the same.`, "hint"));
+    }
   } else if (details.method === "cancelDeposit" || details.method === "rescueDeposit" || details.method === "requestDepositAgain") {
     const d = details.show;
     if (!d) { nothing(); return; }

@@ -288,10 +288,20 @@ function depositFace(d, offers, acceptedUntil) {
   return { text: state.toLowerCase().replace(/_/g, " ") };
 }
 
+// Whether the engine still lists coins at the deposit address. The received amount is not
+// cleared when they leave. Same rule as coinsListed in lib/work.js.
+function coinsListed(d) {
+  const num = (v) => parseFloat(v || "0") || 0;
+  if (!d) return false;
+  if (!Array.isArray(d.payments)) return num(d.received) > 0 || num(d.unconfirmed) > 0;
+  return d.payments.reduce((n, p) => n + num(p && p.amount), 0) + num(d.unconfirmed) > 0;
+}
+
 function comingBack(d) {
   const state = String(d.state || "").toUpperCase();
   if (!d.refund_address) return false;
-  if (state === "SWEEPING" || state === "RECOVERED" || state === "NO_OFFER") return true;
+  if (state === "NO_OFFER") return coinsListed(d);
+  if (state === "SWEEPING" || state === "RECOVERED") return true;
   return (state === "SHORT" || state === "EXPIRED") && !d.payable && Number(d.received) > 0;
 }
 
@@ -361,7 +371,8 @@ function needsYou(d, offers) {
   if (d.payable && (state === "WAITING" || state === "SHORT")) return true;
   if (state === "REQUESTED" && offers > 0) return true;
   if (state === "RECOVERED") return true;
-  return Number(d.received) > 0 && (state === "NO_OFFER" || ((state === "SHORT" || state === "EXPIRED") && !d.payable));
+  if (state === "NO_OFFER") return Number(d.received) > 0 && coinsListed(d);
+  return Number(d.received) > 0 && (state === "SHORT" || state === "EXPIRED") && !d.payable;
 }
 
 function pageHref(depositId) {
@@ -516,7 +527,8 @@ async function refresh() {
       if (d.request_id && busyRequests.has(d.request_id)) return false;
       const state = String(d.state || "");
       if (d.payable || ["SEEN", "RECEIVED", "REQUESTED", "SHORT", "SWEEPING", "RECOVERED"].includes(state)) return true;
-      return Number(d.received) > 0 && (state === "NO_OFFER" || state === "EXPIRED");
+      if (state === "NO_OFFER") return Number(d.received) > 0 && coinsListed(d);
+      return Number(d.received) > 0 && state === "EXPIRED";
     });
     const offerCounts = new Map();
     const acceptedUntil = new Map();
