@@ -60,6 +60,130 @@ function lockCoins(swap) {
   return { a: swap.coin_from, b: swap.coin_to };
 }
 
+const LOCK_GRANULARITY = 512;
+
+function chainLockSeconds(seconds) {
+  const s = Math.floor(seconds);
+  if (!(s > 0)) return 0;
+  const rounded = s % LOCK_GRANULARITY === 0 ? s : s + LOCK_GRANULARITY;
+  return Math.floor(rounded / LOCK_GRANULARITY) * LOCK_GRANULARITY;
+}
+
+function lockSeconds(value) {
+  const n = typeof value === "number" ? value : typeof value === "string" && value !== "" ? Number(value) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function lockDuration(seconds) {
+  const s = Math.floor(seconds);
+  if (s % 3600 === 0) {
+    const h = s / 3600;
+    return h === 1 ? "1 hour" : `${h} hours`;
+  }
+  if (s % 60 === 0) {
+    const m = s / 60;
+    if (m < 60) return m === 1 ? "1 minute" : `${m} minutes`;
+    const h = Math.floor(m / 60);
+    const rest = m % 60;
+    return `${h} hour${h === 1 ? "" : "s"} ${rest} minute${rest === 1 ? "" : "s"}`;
+  }
+  return s === 1 ? "1 second" : `${s} seconds`;
+}
+
+function dayAndTime(ms) {
+  return new Date(ms).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })
+    + ` ${new Intl.DateTimeFormat("en-US", { timeZoneName: "short" }).formatToParts(new Date(ms)).find((p) => p.type === "timeZoneName")?.value ?? ""}`.trimEnd();
+}
+
+function confirmedAt(swap, type) {
+  let found = null;
+  const want = String(type || "").toLowerCase();
+  for (const e of swap.events || []) {
+    if (!e || e.event_type !== "TX_STATE_CHANGED") continue;
+    if (String(e.event_sub_type || "").toUpperCase() !== "CONFIRMED") continue;
+    if (String(e.event_data || "").trim().toLowerCase() !== want) continue;
+    const ms = toMillis(e.time ?? e.at ?? e.created_at);
+    if (ms !== null) found = ms;
+  }
+  return found;
+}
+
+function lockAConfirmedAt(swap) {
+  return confirmedAt(swap, "Lock A");
+}
+
+function preRefundConfirmedAt(swap) {
+  return confirmedAt(swap, "Lock A pre-Refund");
+}
+
+function refundStarted(swap) {
+  return (swap.txns || []).some((t) => t && /^lock a pre-refund$/i.test(String(t.type || "").trim())
+    && !/^(created|)$/i.test(String(t.state || "").trim()));
+}
+
+function refundWindow(swap) {
+  const lock = lockSeconds(swap.lock_time_1);
+  if (lock === null) return null;
+  const second = lockSeconds(swap.lock_time_2);
+  const confirmed = lockAConfirmedAt(swap);
+  if (confirmed === null) return { lock, second, opensAt: null, closesAt: null };
+  const opensAt = confirmed + chainLockSeconds(lock) * 1000;
+  const preRefund = preRefundConfirmedAt(swap);
+  const closesAt = second === null ? null : (preRefund ?? opensAt) + chainLockSeconds(second) * 1000;
+  return { lock, second, opensAt, closesAt };
+}
+
+function showLock(swap) {
+  return !DONE.has(String(swap.state || "").trim().toUpperCase()) && lockSeconds(swap.lock_time_1) !== null;
+}
+
+function closeLine(closesAt) {
+  return closesAt === null ? "" : `The refund window closes about ${dayAndTime(closesAt)}.`;
+}
+
+function lockNoteParts(swap, now = Date.now()) {
+  const window = refundWindow(swap);
+  if (!window || !showLock(swap)) return null;
+  const duration = lockDuration(window.lock);
+  const lead = `This swap's lock is ${duration}.`;
+  if (refundStarted(swap)) return { lead, refund: "The refund is on its way.", close: closeLine(window.closesAt) };
+  if (window.opensAt === null) {
+    return { lead, refund: `If it stalls, the refund can start about ${duration} after the lock confirms.`, close: "" };
+  }
+  const who = swap.participating ? `their ${lockCoins(swap).a}` : `your ${lockCoins(swap).a}`;
+  const named = `${who[0].toUpperCase()}${who.slice(1)}`;
+  const refund = window.opensAt <= now
+    ? `${named} refund can start now.`
+    : `If the swap stalls, ${who} refund can start about ${dayAndTime(window.opensAt)}.`;
+  return { lead, refund, close: closeLine(window.closesAt) };
+}
+
+function waitingRefundParts(swap, coin, now = Date.now()) {
+  const window = refundWindow(swap);
+  if (refundStarted(swap)) {
+    return { refund: `If they never lock, your ${coin} comes back by the refund path. The refund is on its way.`, close: "" };
+  }
+  if (!window || window.opensAt === null) {
+    const duration = window ? lockDuration(window.lock) : "";
+    return {
+      refund: duration
+        ? `If they never lock, your ${coin} comes back about ${duration} after the lock confirms.`
+        : `If they never lock, your ${coin} comes back when the lock time opens.`,
+      close: "",
+    };
+  }
+  if (window.opensAt <= now) {
+    return {
+      refund: `If they never lock, your ${coin} refund can start now. Keep CoreSwaps open until it does.`,
+      close: closeLine(window.closesAt),
+    };
+  }
+  return {
+    refund: `If they never lock, your ${coin} refund can start about ${dayAndTime(window.opensAt)}. Keep CoreSwaps open until then.`,
+    close: closeLine(window.closesAt),
+  };
+}
+
 function confirmTime(coin) {
   if (coin === "XMR") return "about 6 minutes";
   if (coin === "BTC") return "about 10 minutes";
@@ -489,11 +613,21 @@ function cardForSwap(swap, href, depositId) {
     && !(swap.txns || []).some((t) => t && t.type === "Lock B");
   if (theirLock) {
     const script = lockCoins(swap).a;
+    const refund = waitingRefundParts(swap, script);
     card.append(el("p", "muted small",
-      `The other side has not locked their ${view.wait.coin} yet. They send it only after they see your ${script} lock confirm. Nothing is needed from you. If they never lock, your ${script} comes back when the lock time opens.`));
+      `The other side has not locked their ${view.wait.coin} yet. They send it only after they see your ${script} lock confirm. Nothing is needed from you.`));
+    card.append(el("p", "lock-refund", refund.refund));
+    if (refund.close) card.append(el("p", "lock-refund", refund.close));
     if (coinDown.has(String(script).toUpperCase())) {
       card.append(el("p", "small warn",
         `${script} is not reachable from here right now. They may be waiting to see your lock confirm, and the refund also waits until ${script} answers.`));
+    }
+  } else {
+    const lock = lockNoteParts(swap);
+    if (lock) {
+      card.append(el("p", "muted small", lock.lead));
+      card.append(el("p", "lock-refund", lock.refund));
+      if (lock.close) card.append(el("p", "lock-refund", lock.close));
     }
   }
   if (depositId) card.append(el("p", "muted small id", String(depositId).slice(0, 8)));
@@ -517,7 +651,7 @@ async function refresh() {
     const attention = swaps.filter((s) => s && DONE.has(stateOf(s)) && !SETTLED.has(stateOf(s))).sort(newest);
     const detailed = [];
     for (const s of running.slice(0, 6)) {
-      try { detailed.push(await call("swapInfo", { swap_id: s.id, all_events: false })); } catch { detailed.push(s); }
+      try { detailed.push(await call("swapInfo", { swap_id: s.id, all_events: true })); } catch { detailed.push(s); }
     }
     const deposits = await call("deposits");
     const rows = Array.isArray(deposits && deposits.deposits) ? deposits.deposits : [];

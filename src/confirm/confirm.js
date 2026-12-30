@@ -288,14 +288,17 @@ function render() {
   } else if (details.method === "cancelDeposit" || details.method === "rescueDeposit" || details.method === "requestDepositAgain") {
     const d = details.show;
     if (!d) { nothing(); return; }
-    if (details.method === "cancelDeposit") $("title").textContent = "Cancel this swap";
+    const arrived = Number(d.received) > 0;
+    if (details.method === "cancelDeposit") $("title").textContent = arrived ? "Refund to your address" : "Cancel this swap";
     else if (details.method === "rescueDeposit") $("title").textContent = "Refund to your address";
     else $("title").textContent = "Ask for offers again";
-    const from = details.method === "cancelDeposit" ? d.amount_due : (d.received || d.amount_due);
+    const from = details.method === "cancelDeposit" && !arrived ? d.amount_due : (d.received || d.amount_due);
     body.appendChild(pair(from, coin(d.coin), d.min_amount_to, coin(d.coin_to), true));
-    if (details.method === "rescueDeposit") body.appendChild(field(`Refund ${coin(d.coin)} to`, d.refund_address));
-    if (details.method === "cancelDeposit" && Number(d.received) > 0) {
-      body.appendChild(el("p", `${trimAmount(d.received)} ${coin(d.coin)} has already arrived. Cancelling does not send it back.`, "error"));
+    if (details.method === "rescueDeposit" || (details.method === "cancelDeposit" && arrived)) {
+      body.appendChild(field(`Refund ${coin(d.coin)} to`, d.refund_address));
+    }
+    if (details.method === "cancelDeposit" && arrived) {
+      body.appendChild(el("p", `${trimAmount(d.received)} ${coin(d.coin)} goes back to your refund address, less the network fee.`, "hint"));
     }
   } else if (details.method === "acceptOffer") {
     const offer = details.show && details.show.offer;
