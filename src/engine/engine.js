@@ -610,12 +610,93 @@ function duration(s) {
   return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
 }
 
+// Keeps the computer from sleeping while coins are locked, since a sleeping browser can't send a
+// refund. Chromium only: Firefox has no power API, and a closed laptop lid still sleeps.
+let keptAwake = false;
+function keepAwake(on) {
+  if (!ext.power || keptAwake === on) return;
+  keptAwake = on;
+  try {
+    if (on) ext.power.requestKeepAwake("system");
+    else ext.power.releaseKeepAwake();
+  } catch {}
+}
+
+// Desktop alerts where the browser has to stay up, once per swap and state. They need the optional
+// notifications permission (asked for in confirm.js) and can't fire while the browser is closed.
+const ALERTS_SENT_KEY = "swapAlertsSent";
+const SLOW_LOCK_MS = 60 * 60 * 1000;
+let alertsSent = null;
+const lockedSince = new Map();
+
+function alertFor(s, state) {
+  const keep = "Keep this browser open and your computer awake until the swap finishes or your refund arrives.";
+  if (state === "SCRIPT_COIN_LOCKED" && !s.participating) return ["Your coins are locked", `Your ${s.coin_from} is locked in the swap. ${keep}`];
+  if (state === "SCRIPT_COIN_LOCK_PREREFUND") return ["The swap stalled, refund started", "The refund has started. Keep this browser open and your computer awake until it arrives."];
+  if (state === "FAILED_REFUNDED") return ["Refund sent", "The swap didn't finish, and your coins were refunded."];
+  if (state === "COMPLETED") return ["Swap complete", `Your ${s.participating ? s.coin_from : s.coin_to} has arrived.`];
+  if (state.startsWith("FAILED_SWIPED")) return ["Refund not sent in time", "The refund window closed before the refund was sent, and the other side claimed the locked coins."];
+  return null;
+}
+
+function sendAlert(id, [title, message]) {
+  if (!ext.notifications) return;
+  try {
+    Promise.resolve(ext.notifications.create(id, {
+      type: "basic", iconUrl: ext.runtime.getURL("icons/icon-128.png"), title, message,
+    })).catch(() => {});
+  } catch {}
+}
+
+async function alertSwaps(swaps) {
+  const now = Date.now();
+  if (alertsSent === null) {
+    let stored = null;
+    try {
+      const got = await ext.storage.local.get(ALERTS_SENT_KEY);
+      stored = got && got[ALERTS_SENT_KEY];
+    } catch {}
+    if (alertsSent !== null) return;
+    if (stored && typeof stored === "object") {
+      alertsSent = stored;
+    } else {
+      alertsSent = {};
+      for (const s of swaps) if (s && s.id) alertsSent[s.id] = String(s.state || "");
+      ext.storage.local.set({ [ALERTS_SENT_KEY]: alertsSent }).catch(() => {});
+      return;
+    }
+  }
+  let changed = false;
+  for (const s of swaps) {
+    if (!s || !s.id) continue;
+    const state = String(s.state || "");
+    if (state === "SCRIPT_COIN_LOCKED" && !s.participating) {
+      if (!lockedSince.has(s.id)) lockedSince.set(s.id, now);
+      const slowKey = `${s.id}:slow`;
+      if (!alertsSent[slowKey] && now - lockedSince.get(s.id) > SLOW_LOCK_MS) {
+        alertsSent[slowKey] = true;
+        changed = true;
+        sendAlert(`swap-${s.id}-slow`, ["The other side hasn't locked yet", `If they never do, your ${s.coin_from} is refunded from this browser. Keep it open and your computer awake until the swap finishes or your refund arrives.`]);
+      }
+    } else {
+      lockedSince.delete(s.id);
+    }
+    if (alertsSent[s.id] === state) continue;
+    alertsSent[s.id] = state;
+    changed = true;
+    const alert = alertFor(s, state);
+    if (alert) sendAlert(`swap-${s.id}-${state}`, alert);
+  }
+  if (changed) ext.storage.local.set({ [ALERTS_SENT_KEY]: alertsSent }).catch(() => {});
+}
+
 let swapsGen = 0;
 let fundsNoted = null;
 let underWayNoted = null;
 let underWay = false;
 function noteWork(funds, busy) {
   underWay = busy;
+  keepAwake(funds);
   if (fundsNoted !== funds) {
     fundsNoted = funds;
     ext.storage.local.set({ [FUNDS_KEY]: funds }).catch(() => {});
@@ -653,6 +734,7 @@ async function showSwaps() {
       } catch {}
     }
     if (gen !== swapsGen) return;
+    void alertSwaps(swaps);
     const { open, accepted } = workUnderWay(swaps, requestsSeen, Date.now());
     const busy = active > 0 || open > 0 || accepted > 0;
     const parts = [];

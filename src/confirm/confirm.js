@@ -6,6 +6,31 @@ const $ = (id) => document.getElementById(id);
 let details = null;
 let answered = false;
 
+// Swap alerts need the optional notifications permission. It is asked for once, on the first
+// swap started here, and the request has to be made inside the click that starts it.
+// Start as not asked: if storage has not answered yet, a second prompt is better than skipping the first swap.
+const ALERTS_ASKED_KEY = "swapAlertsAsked";
+let alertsAsked = false;
+Promise.resolve(ext.storage.local.get(ALERTS_ASKED_KEY))
+  .then((got) => { if (got && got[ALERTS_ASKED_KEY]) alertsAsked = true; })
+  .catch(() => {});
+function askForAlerts() {
+  if (alertsAsked || !ext.permissions) return;
+  alertsAsked = true;
+  ext.storage.local.set({ [ALERTS_ASKED_KEY]: true }).catch(() => {});
+  try {
+    Promise.resolve(ext.permissions.request({ permissions: ["notifications"] })).catch(() => {});
+  } catch {}
+}
+
+function lockDuration(seconds) {
+  const s = Math.floor(Number(seconds));
+  if (!(s > 0)) return "";
+  if (s % 3600 === 0) return s === 3600 ? "1 hour" : `${s / 3600} hours`;
+  if (s % 60 === 0) return s === 60 ? "1 minute" : `${s / 60} minutes`;
+  return s === 1 ? "1 second" : `${s} seconds`;
+}
+
 function reqFromUrl() {
   try {
     const q = Number(new URL(location.href).searchParams.get("req"));
@@ -331,7 +356,11 @@ function render() {
       body.appendChild(el("p", `This offer pays less than the minimum you set${less}.`, "error"));
     }
     if (offer.short_lock) {
-      body.appendChild(el("p", "This offer's lock time is short; if it fails, your refund comes sooner but the other side has less time to pay.", "error"));
+      body.appendChild(el("p", "This offer's lock time is short. The other side has less time to pay, and you have less time to be back online for the refund.", "error"));
+    }
+    if (Number(offer.lock_time) > 0) {
+      const wait = lockDuration(offer.lock_time);
+      body.appendChild(el("p", `If the swap stalls, a refund can start about ${wait} after the first lock confirms. CoreSwaps then has to be running within about ${wait} to send it, or you can lose your coins. Keep this browser open and your computer awake until the swap finishes.`, "warn"));
     }
   } else {
     $("title").textContent = details.method;
@@ -398,6 +427,7 @@ function answer(ok) {
   $("yes").disabled = true;
   $("no").disabled = true;
   const stay = ok && details.method === "createDeposit";
+  if (stay) askForAlerts();
   const p = ext.runtime.sendMessage({ confirm: { req: details.req, ok } });
   if (stay) {
     const req = details.req;

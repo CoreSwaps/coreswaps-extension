@@ -121,10 +121,19 @@ function refundStarted(swap) {
     && !/^(created|)$/i.test(String(t.state || "").trim()));
 }
 
+function engineTime(value) {
+  return toMillis(value);
+}
+
 function refundWindow(swap) {
   const lock = lockSeconds(swap.lock_time_1);
   if (lock === null) return null;
   const second = lockSeconds(swap.lock_time_2);
+  const engineOpen = engineTime(swap.refund_opens_at);
+  const engineClose = engineTime(swap.refund_closes_at);
+  if (engineOpen !== null || engineClose !== null) {
+    return { lock, second, opensAt: engineOpen, closesAt: engineClose };
+  }
   const confirmed = lockAConfirmedAt(swap);
   if (confirmed === null) return { lock, second, opensAt: null, closesAt: null };
   const opensAt = confirmed + chainLockSeconds(lock) * 1000;
@@ -133,12 +142,19 @@ function refundWindow(swap) {
   return { lock, second, opensAt, closesAt };
 }
 
+function givesUpLine(swap) {
+  if (swap.participating) return "";
+  const at = engineTime(swap.gives_up_at);
+  if (at === null) return "";
+  return `If they still have not locked by about ${dayAndTime(at)}, this side stops waiting and stops releasing its lock. The refund can still start after that.`;
+}
+
 function showLock(swap) {
   return !DONE.has(String(swap.state || "").trim().toUpperCase()) && lockSeconds(swap.lock_time_1) !== null;
 }
 
 function closeLine(closesAt) {
-  return closesAt === null ? "" : `The refund window closes about ${dayAndTime(closesAt)}.`;
+  return closesAt === null ? "" : `The refund window closes about ${dayAndTime(closesAt)}. If CoreSwaps isn't running before then, the other side can take your coins.`;
 }
 
 function lockNoteParts(swap, now = Date.now()) {
@@ -146,7 +162,7 @@ function lockNoteParts(swap, now = Date.now()) {
   if (!window || !showLock(swap)) return null;
   const duration = lockDuration(window.lock);
   const lead = `This swap's lock is ${duration}.`;
-  if (refundStarted(swap)) return { lead, refund: "The refund is on its way.", close: closeLine(window.closesAt) };
+  if (refundStarted(swap)) return { lead, refund: "The refund is on its way. Keep CoreSwaps open until it arrives.", close: closeLine(window.closesAt) };
   if (window.opensAt === null) {
     return { lead, refund: `If it stalls, the refund can start about ${duration} after the lock confirms.`, close: "" };
   }
@@ -161,25 +177,25 @@ function lockNoteParts(swap, now = Date.now()) {
 function waitingRefundParts(swap, coin, now = Date.now()) {
   const window = refundWindow(swap);
   if (refundStarted(swap)) {
-    return { refund: `If they never lock, your ${coin} comes back by the refund path. The refund is on its way.`, close: "" };
+    return { refund: `If they never lock, your ${coin} comes back by the refund path. The refund is on its way, so keep CoreSwaps open until it arrives.`, close: "" };
   }
   if (!window || window.opensAt === null) {
     const duration = window ? lockDuration(window.lock) : "";
     return {
       refund: duration
-        ? `If they never lock, your ${coin} comes back about ${duration} after the lock confirms.`
-        : `If they never lock, your ${coin} comes back when the lock time opens.`,
+        ? `If they never lock, your ${coin} can be refunded about ${duration} after the lock confirms. Keep CoreSwaps open and your computer awake until the refund arrives.`
+        : `If they never lock, your ${coin} can be refunded once the lock time ends. Keep CoreSwaps open and your computer awake until the refund arrives.`,
       close: "",
     };
   }
   if (window.opensAt <= now) {
     return {
-      refund: `If they never lock, your ${coin} refund can start now. Keep CoreSwaps open until it does.`,
+      refund: `If they never lock, your ${coin} refund can start now. Keep CoreSwaps open and your computer awake until the refund arrives.`,
       close: closeLine(window.closesAt),
     };
   }
   return {
-    refund: `If they never lock, your ${coin} refund can start about ${dayAndTime(window.opensAt)}. Keep CoreSwaps open until then.`,
+    refund: `If they never lock, your ${coin} refund can start about ${dayAndTime(window.opensAt)}. Keep CoreSwaps open and your computer awake until the refund arrives.`,
     close: closeLine(window.closesAt),
   };
 }
@@ -615,9 +631,11 @@ function cardForSwap(swap, href, depositId) {
     const script = lockCoins(swap).a;
     const refund = waitingRefundParts(swap, script);
     card.append(el("p", "muted small",
-      `The other side has not locked their ${view.wait.coin} yet. They send it only after they see your ${script} lock confirm. Nothing is needed from you.`));
+      `The other side has not locked their ${view.wait.coin} yet. They send it only after they see your ${script} lock confirm. Keep this browser open and your computer awake until the swap finishes or your refund arrives.`));
     card.append(el("p", "lock-refund", refund.refund));
     if (refund.close) card.append(el("p", "lock-refund", refund.close));
+    const giveUp = givesUpLine(swap);
+    if (giveUp) card.append(el("p", "lock-refund", giveUp));
     if (coinDown.has(String(script).toUpperCase())) {
       card.append(el("p", "small warn",
         `${script} is not reachable from here right now. They may be waiting to see your lock confirm, and the refund also waits until ${script} answers.`));

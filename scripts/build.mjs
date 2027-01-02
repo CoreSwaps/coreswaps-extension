@@ -189,7 +189,8 @@ function manifest(browser) {
         run_at: "document_start",
       },
     ],
-    permissions: ["storage", "tabs", "unlimitedStorage", "scripting", "webNavigation", "alarms", ...(browser === "chrome" ? ["sidePanel"] : [])],
+    permissions: ["storage", "tabs", "unlimitedStorage", "scripting", "webNavigation", "alarms", ...(browser === "chrome" ? ["sidePanel", "power"] : [])],
+    optional_permissions: ["notifications"],
     host_permissions: installOrigin ? [...sitePatterns, `${installOrigin}/*`] : sitePatterns,
     content_security_policy: { extension_pages: csp() },
   };
